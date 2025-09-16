@@ -3,66 +3,61 @@ import Header from "./Header"
 import InputPanel from "./InputPanel"
 import PreviewPanel from "./PreviewPanel"
 import ValidationPanel from "./ValidationPanel"
+import { useLocalStorage, useAutoSave } from "@/hooks/useLocalStorage"
 
 export default function MainLayout() {
-  const [inputText, setInputText] = useState("")
-  const [htmlOutput, setHtmlOutput] = useState("")
+  const [inputText, setInputText] = useLocalStorage("kb-formatter-draft", "")
+  const [htmlOutput, setHtmlOutput] = useLocalStorage("kb-formatter-output", "")
   const [isTransforming, setIsTransforming] = useState(false)
 
-  // Mock transformation for prototype - in real app this would call the backend API
+  // Auto-save draft content every 2 seconds
+  useAutoSave("kb-formatter-draft-backup", inputText, 2000)
+
+  // Transform notes using AI API
   const handleTransform = async () => {
     if (!inputText.trim()) return
     
     setIsTransforming(true)
     
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 2000))
-    
-    // Mock transformation logic for prototype
-    const mockHtml = generateMockArticle(inputText)
-    setHtmlOutput(mockHtml)
-    setIsTransforming(false)
-  }
-
-  // Mock article generation for prototype
-  const generateMockArticle = (input: string): string => {
-    // Extract potential title from first line
-    const lines = input.split('\n').filter(line => line.trim())
-    const title = lines[0]?.replace(/^(Title:|How to|Troubleshoot)/i, '').trim() || "Sample Article"
-    
-    // Basic template with mock content
-    return `<article>
-  <h1>${title}</h1>
-  <p class="audience"><strong>Audience:</strong> Administrators</p>
+    try {
+      const response = await fetch('/api/transform-article', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          roughNotes: inputText
+        }),
+      })
+      
+      const data = await response.json()
+      
+      if (data.success) {
+        setHtmlOutput(data.htmlContent)
+        // Clear backup after successful transformation
+        localStorage.removeItem("kb-formatter-draft-backup")
+      } else {
+        console.error('Transformation failed:', data.error)
+        setHtmlOutput(`<article>
+  <h1>Transformation Error</h1>
+  <p class="audience"><strong>Error:</strong> ${data.error || 'Unknown error occurred'}</p>
   <hr>
-  <h2>Overview</h2>
-  <p>This article explains how to ${title.toLowerCase()} in your system.</p>
+  <h2>What happened</h2>
+  <p>There was an issue transforming your notes. Please check your input and try again.</p>
+</article>`)
+      }
+    } catch (error) {
+      console.error('Network error:', error)
+      setHtmlOutput(`<article>
+  <h1>Connection Error</h1>
+  <p class="audience"><strong>Error:</strong> Network connection failed</p>
   <hr>
-  <h2>Prerequisites</h2>
-  <ul>
-    <li>Administrator access to the system</li>
-    <li>Basic understanding of the interface</li>
-  </ul>
-  <hr>
-  <h2>Steps</h2>
-  <ol>
-    <li>Navigate to the appropriate section in your dashboard.</li>
-    <li>Locate the relevant settings or configuration options.</li>
-    <li>Make the necessary changes as described in your notes.</li>
-    <li>Save your changes to apply the new configuration.</li>
-  </ol>
-  <hr>
-  <h2>Troubleshooting</h2>
-  <ul>
-    <li>If you encounter access issues, confirm your administrator permissions.</li>
-    <li>For configuration problems, try refreshing the page and repeating the steps.</li>
-  </ul>
-  <hr>
-  <h2>Further reading</h2>
-  <ul>
-    <li><a href="[GUIDE_URL]">Related system documentation</a></li>
-  </ul>
-</article>`
+  <h2>What happened</h2>
+  <p>Could not connect to the transformation service. Please check your connection and try again.</p>
+</article>`)
+    } finally {
+      setIsTransforming(false)
+    }
   }
 
   return (

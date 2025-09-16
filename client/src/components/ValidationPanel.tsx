@@ -16,40 +16,62 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
   const getValidations = (): ValidationItem[] => {
     if (!htmlContent.trim()) return []
     
+    // Create a temporary DOM element to parse HTML for more accurate validation
+    const tempDiv = document.createElement('div')
+    tempDiv.innerHTML = htmlContent
+    
+    const article = tempDiv.querySelector('article')
+    const h1Elements = tempDiv.querySelectorAll('h1')
+    const h2Elements = tempDiv.querySelectorAll('h2')
+    const hrElements = tempDiv.querySelectorAll('hr')
+    const audiencePara = tempDiv.querySelector('p.audience')
+    
     return [
       {
         label: "Article wrapper element",
-        valid: htmlContent.includes("<article>") && htmlContent.includes("</article>"),
+        valid: !!article && tempDiv.children.length === 1 && tempDiv.children[0].tagName === 'ARTICLE',
         required: true
       },
       {
         label: "Single H1 title",
-        valid: (htmlContent.match(/<h1>/g) || []).length === 1,
+        valid: h1Elements.length === 1,
         required: true
       },
       {
         label: "Audience paragraph",
-        valid: htmlContent.includes('class="audience"') && htmlContent.includes("<strong>Audience:</strong>"),
+        valid: !!audiencePara && audiencePara.innerHTML.includes("<strong>Audience:</strong>"),
         required: true
       },
       {
         label: "Overview section",
-        valid: htmlContent.includes("<h2>Overview</h2>"),
+        valid: Array.from(h2Elements).some(h2 => h2.textContent === "Overview"),
         required: true
       },
       {
-        label: "Steps section",
-        valid: htmlContent.includes("<h2>Steps</h2>") && htmlContent.includes("<ol>"),
+        label: "Steps section (if applicable)",
+        valid: !Array.from(h2Elements).some(h2 => h2.textContent === "Steps") || 
+               (Array.from(h2Elements).some(h2 => h2.textContent === "Steps") && !!tempDiv.querySelector("ol")),
         required: false
       },
       {
-        label: "HR separators",
-        valid: (htmlContent.match(/<hr>/g) || []).length >= 2,
+        label: "HR separators between sections",
+        valid: hrElements.length >= 2,
         required: true
       },
       {
-        label: "Semantic HTML tags",
-        valid: htmlContent.includes("<ol>") || htmlContent.includes("<ul>"),
+        label: "Semantic HTML structure",
+        valid: !!(tempDiv.querySelector("ul") || tempDiv.querySelector("ol")),
+        required: true
+      },
+      {
+        label: "Proper section order",
+        valid: validateSectionOrder(tempDiv),
+        required: true
+      },
+      {
+        label: "No dangerous content",
+        valid: !htmlContent.includes("<script") && !htmlContent.includes("javascript:") && 
+               !htmlContent.includes("onclick") && !htmlContent.includes("onerror"),
         required: true
       },
       {
@@ -63,11 +85,58 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
         required: true
       },
       {
-        label: "No marketing language",
-        valid: !htmlContent.toLowerCase().includes("amazing") && !htmlContent.toLowerCase().includes("awesome"),
+        label: "Descriptive link text",
+        valid: validateLinkText(tempDiv),
+        required: false
+      },
+      {
+        label: "Placeholder compliance",
+        valid: validatePlaceholders(htmlContent),
         required: false
       }
     ]
+  }
+
+  const validateSectionOrder = (element: HTMLElement): boolean => {
+    const sections = Array.from(element.querySelectorAll('h1, h2'))
+    if (sections.length === 0) return false
+    
+    // Should start with h1, then h2s
+    if (sections[0].tagName !== 'H1') return false
+    
+    // All subsequent sections should be h2s (no h3+ before h2)
+    const h2Sections = sections.slice(1)
+    if (h2Sections.some(s => s.tagName !== 'H2')) return false
+    
+    // Check for expected section sequence
+    const sectionNames = h2Sections.map(s => s.textContent?.toLowerCase() || '')
+    const hasOverview = sectionNames.includes('overview')
+    
+    // Overview should come first among h2s
+    const overviewIndex = sectionNames.indexOf('overview')
+    if (hasOverview && overviewIndex !== 0) return false
+    
+    return hasOverview // At minimum, must have Overview as first h2
+  }
+
+  const validateLinkText = (element: HTMLElement): boolean => {
+    const links = Array.from(element.querySelectorAll('a'))
+    return links.every(link => {
+      const text = link.textContent?.toLowerCase() || ''
+      return !text.includes('click here') && !text.includes('here') && text.length > 3
+    })
+  }
+
+  const validatePlaceholders = (html: string): boolean => {
+    // Check that placeholders follow the [DESCRIPTION] format
+    const placeholderRegex = /\[([^\]]+)\]/g
+    const placeholders = html.match(placeholderRegex) || []
+    
+    return placeholders.every(placeholder => {
+      // Should be descriptive and in caps
+      const content = placeholder.slice(1, -1)
+      return content.length > 3 && content === content.toUpperCase()
+    })
   }
 
   const validations = getValidations()

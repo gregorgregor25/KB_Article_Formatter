@@ -1,9 +1,9 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Wand2, RotateCcw } from "lucide-react"
+import { Wand2, RotateCcw, RefreshCw } from "lucide-react"
 
 interface InputPanelProps {
   value: string
@@ -14,6 +14,17 @@ interface InputPanelProps {
 
 export default function InputPanel({ value, onChange, onTransform, isTransforming = false }: InputPanelProps) {
   const [charCount, setCharCount] = useState(value.length)
+  const [hasBackup, setHasBackup] = useState(false)
+
+  useEffect(() => {
+    setCharCount(value.length)
+  }, [value])
+
+  useEffect(() => {
+    // Check if there's a backup available
+    const backup = localStorage.getItem("kb-formatter-draft-backup")
+    setHasBackup(!!backup && backup !== '""' && backup !== JSON.stringify(value))
+  }, [value])
 
   const handleChange = (newValue: string) => {
     onChange(newValue)
@@ -21,8 +32,27 @@ export default function InputPanel({ value, onChange, onTransform, isTransformin
   }
 
   const handleClear = () => {
-    onChange("")
-    setCharCount(0)
+    const confirmed = window.confirm("Clear all content? This will remove your current draft.")
+    if (confirmed) {
+      onChange("")
+      setCharCount(0)
+    }
+  }
+
+  const handleRestoreBackup = () => {
+    try {
+      const backup = localStorage.getItem("kb-formatter-draft-backup")
+      if (backup) {
+        const backupContent = JSON.parse(backup)
+        if (backupContent && backupContent !== value) {
+          onChange(backupContent)
+          setCharCount(backupContent.length)
+          setHasBackup(false)
+        }
+      }
+    } catch (error) {
+      console.error("Failed to restore backup:", error)
+    }
   }
 
   // Quick templates for common KB article types
@@ -89,6 +119,17 @@ Prevention:
             <Badge variant="secondary" className="text-xs">
               {charCount} chars
             </Badge>
+            {hasBackup && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleRestoreBackup}
+                data-testid="button-restore-backup"
+                title="Restore auto-saved content"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
