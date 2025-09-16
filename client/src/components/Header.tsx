@@ -1,6 +1,7 @@
 import { Moon, Sun, Settings, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useTheme } from "./ThemeProvider"
+import { HealthIndicator } from "./HealthStatus"
 
 export default function Header() {
   const { theme, setTheme } = useTheme()
@@ -17,23 +18,27 @@ export default function Header() {
         </div>
       </div>
       
-      <div className="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-          data-testid="button-theme-toggle"
-        >
-          {theme === "light" ? (
-            <Moon className="w-4 h-4" />
-          ) : (
-            <Sun className="w-4 h-4" />
-          )}
-        </Button>
+      <div className="flex items-center gap-3">
+        <HealthIndicator />
         
-        <Button variant="ghost" size="icon" data-testid="button-settings">
-          <Settings className="w-4 h-4" />
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            data-testid="button-theme-toggle"
+          >
+            {theme === "light" ? (
+              <Moon className="w-4 h-4" />
+            ) : (
+              <Sun className="w-4 h-4" />
+            )}
+          </Button>
+          
+          <Button variant="ghost" size="icon" data-testid="button-settings">
+            <Settings className="w-4 h-4" />
+          </Button>
+        </div>
       </div>
     </header>
   )

@@ -29,3 +29,14 @@ export interface TransformArticleResponse {
   success: boolean;
   error?: string;
 }
+
+export interface HealthCheckResponse {
+  status: string;
+  services: {
+    openai: {
+      configured: boolean;
+      message: string;
+    };
+  };
+  timestamp: string;
+}

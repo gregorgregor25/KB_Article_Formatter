@@ -3,6 +3,7 @@ import Header from "./Header"
 import InputPanel from "./InputPanel"
 import PreviewPanel from "./PreviewPanel"
 import ValidationPanel from "./ValidationPanel"
+import HealthStatus from "./HealthStatus"
 import { useLocalStorage, useAutoSave } from "@/hooks/useLocalStorage"
 
 export default function MainLayout() {
@@ -63,6 +64,9 @@ export default function MainLayout() {
   return (
     <div className="h-screen flex flex-col bg-background">
       <Header />
+      <div className="px-4 pt-2">
+        <HealthStatus />
+      </div>
       
       <main className="flex-1 flex gap-4 p-4 min-h-0">
         {/* Input Panel - 40% width */}

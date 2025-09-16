@@ -39,6 +39,22 @@ const KB_ARTICLE_CONFIG = {
 };
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Health check endpoint
+  app.get("/api/health", (req, res) => {
+    const hasOpenAIKey = !!process.env.OPENAI_API_KEY;
+    
+    res.json({
+      status: "ok",
+      services: {
+        openai: {
+          configured: hasOpenAIKey,
+          message: hasOpenAIKey ? "OpenAI API key configured" : "OpenAI API key missing"
+        }
+      },
+      timestamp: new Date().toISOString()
+    });
+  });
+
   // Transform article endpoint
   app.post("/api/transform-article", async (req, res) => {
     try {
@@ -102,59 +118,83 @@ export async function registerRoutes(app: Express): Promise<Server> {
 }
 
 /**
- * Validates that the HTML structure matches KB article requirements
+ * Validates that the HTML structure matches KB article requirements using DOM parsing
  */
 function validateKBArticleStructure(html: string): { isValid: boolean; errors: string[] } {
   const errors: string[] = [];
   
-  // Check for required article wrapper
-  if (!html.includes('<article>') || !html.endsWith('</article>')) {
-    errors.push('Must be wrapped in <article> tags');
-  }
-  
-  // Check for required h1 title
-  if (!html.includes('<h1>')) {
-    errors.push('Must contain exactly one <h1> title');
-  }
-  
-  // Check for multiple h1 tags (not allowed)
-  const h1Count = (html.match(/<h1>/g) || []).length;
-  if (h1Count > 1) {
-    errors.push('Must contain exactly one <h1> title (found ' + h1Count + ')');
-  }
-  
-  // Check for required audience section
-  if (!html.includes('class="audience"')) {
-    errors.push('Must contain audience section with class="audience"');
-  }
-  
-  // Check for required overview section
-  if (!html.includes('<h2>Overview</h2>')) {
-    errors.push('Must contain Overview section');
-  }
-  
-  // Check for proper section separators
-  if (!html.includes('<hr>')) {
-    errors.push('Must use <hr> tags to separate sections');
-  }
-  
-  // Check for dangerous content that might have bypassed sanitization
-  const dangerousPatterns = [
-    /<script/i,
-    /javascript:/i,
-    /onclick/i,
-    /onload/i,
-    /onerror/i,
-    /<iframe/i,
-    /<object/i,
-    /<embed/i
-  ];
-  
-  for (const pattern of dangerousPatterns) {
-    if (pattern.test(html)) {
-      errors.push('Contains potentially dangerous content');
-      break;
+  try {
+    // Parse HTML using JSDOM for robust validation
+    const dom = new JSDOM(`<!DOCTYPE html><html><body>${html}</body></html>`);
+    const tempDiv = dom.window.document.body;
+    
+    // Check for exactly one article wrapper as root element
+    if (tempDiv.children.length !== 1 || tempDiv.children[0].tagName !== 'ARTICLE') {
+      errors.push('Must contain exactly one <article> element as root');
     }
+    
+    const article = tempDiv.querySelector('article');
+    if (!article) {
+      errors.push('Must be wrapped in <article> tags');
+      return { isValid: false, errors };
+    }
+    
+    // Check for exactly one h1 title
+    const h1Elements = article.querySelectorAll('h1');
+    if (h1Elements.length === 0) {
+      errors.push('Must contain exactly one <h1> title');
+    } else if (h1Elements.length > 1) {
+      errors.push(`Must contain exactly one <h1> title (found ${h1Elements.length})`);
+    }
+    
+    // Check for required audience section
+    const audienceElements = article.querySelectorAll('p.audience');
+    if (audienceElements.length === 0) {
+      errors.push('Must contain audience section with class="audience"');
+    }
+    
+    // Check for required overview section
+    const overviewElements = Array.from(article.querySelectorAll('h2')).filter(h2 => 
+      h2.textContent?.toLowerCase().trim() === 'overview'
+    );
+    if (overviewElements.length === 0) {
+      errors.push('Must contain Overview section');
+    }
+    
+    // Check for proper section separators
+    const hrElements = article.querySelectorAll('hr');
+    if (hrElements.length === 0) {
+      errors.push('Must use <hr> tags to separate sections');
+    }
+    
+    // Check section order - h1 should come first, then h2s
+    const allHeadings = Array.from(article.querySelectorAll('h1, h2'));
+    if (allHeadings.length > 0 && allHeadings[0].tagName !== 'H1') {
+      errors.push('Article must start with <h1> title');
+    }
+    
+    // Check for lists (required for proper KB structure)
+    const hasLists = article.querySelectorAll('ul, ol').length > 0;
+    if (!hasLists) {
+      errors.push('Must contain at least one list (ul or ol) for structured content');
+    }
+    
+    // Check for dangerous content that might have bypassed sanitization
+    const dangerousSelectors = [
+      'script', 'iframe', 'object', 'embed', 'form', 'input',
+      '[onclick]', '[onload]', '[onerror]', '[onmouseover]', '[style]'
+    ];
+    
+    for (const selector of dangerousSelectors) {
+      if (article.querySelector(selector)) {
+        errors.push('Contains potentially dangerous content');
+        break;
+      }
+    }
+    
+  } catch (error) {
+    console.error('DOM validation error:', error);
+    errors.push('Failed to parse HTML structure');
   }
   
   return {
@@ -256,8 +296,16 @@ If the user's notes would clearly produce an unsafe or non-KB output, return the
       throw new Error('AI generated empty response');
     }
     
-    if (!htmlContent.startsWith("<article>") || !htmlContent.endsWith("</article>")) {
-      throw new Error("AI response format validation failed - must be wrapped in <article> tags");
+    // Quick DOM check to ensure we have an article element
+    try {
+      const preDom = new JSDOM(`<!DOCTYPE html><html><body>${htmlContent}</body></html>`);
+      const preBody = preDom.window.document.body;
+      
+      if (preBody.children.length !== 1 || preBody.children[0].tagName !== 'ARTICLE') {
+        throw new Error("AI response format validation failed - must contain exactly one <article> element");
+      }
+    } catch (domError) {
+      throw new Error("AI response format validation failed - invalid HTML structure");
     }
     
     // Sanitize the HTML content with our allowlist
@@ -270,8 +318,15 @@ If the user's notes would clearly produce an unsafe or non-KB output, return the
     }
     
     // Final check - ensure sanitization didn't break the article wrapper
-    if (!htmlContent.startsWith("<article>") || !htmlContent.endsWith("</article>")) {
-      throw new Error("Content validation failed after sanitization");
+    try {
+      const finalDom = new JSDOM(`<!DOCTYPE html><html><body>${htmlContent}</body></html>`);
+      const finalBody = finalDom.window.document.body;
+      
+      if (finalBody.children.length !== 1 || finalBody.children[0].tagName !== 'ARTICLE') {
+        throw new Error("Content validation failed after sanitization - article structure corrupted");
+      }
+    } catch (domError) {
+      throw new Error("Content validation failed after sanitization - invalid HTML");
     }
 
     return {
