@@ -111,12 +111,14 @@ Prevention:
   ]
 
   return (
-    <Card className="h-full flex flex-col">
-      <CardHeader className="flex-shrink-0">
+    <Card className="border-primary/20 shadow-lg hover:shadow-xl transition-all duration-300">
+      <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base">Input Notes</CardTitle>
+          <CardTitle className="text-lg font-semibold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+            Input Notes
+          </CardTitle>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="text-xs">
+            <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20">
               {charCount} chars
             </Badge>
             {hasBackup && (
@@ -126,6 +128,7 @@ Prevention:
                 onClick={handleRestoreBackup}
                 data-testid="button-restore-backup"
                 title="Restore auto-saved content"
+                className="hover:bg-primary/10 rounded-xl"
               >
                 <RefreshCw className="w-3 h-3" />
               </Button>
@@ -135,6 +138,7 @@ Prevention:
               size="sm"
               onClick={handleClear}
               data-testid="button-clear-input"
+              className="hover:bg-secondary/10 rounded-xl"
             >
               <RotateCcw className="w-3 h-3" />
             </Button>
@@ -148,6 +152,7 @@ Prevention:
               variant="outline"
               size="sm"
               onClick={() => insertTemplate(template.content)}
+              className="border-primary/30 hover:border-primary/50 hover:bg-primary/5 rounded-xl"
               data-testid={`button-template-${index}`}
             >
               {template.name}
@@ -156,24 +161,40 @@ Prevention:
         </div>
       </CardHeader>
       
-      <CardContent className="flex-1 flex flex-col gap-4 p-4">
+      <CardContent className="space-y-4">
         <Textarea
           placeholder="Paste your rough notes here... Include any sections like steps, prerequisites, troubleshooting info, and related links. The AI will format these into a proper KB article structure."
           value={value}
           onChange={(e) => handleChange(e.target.value)}
-          className="flex-1 min-h-0 resize-none font-mono text-sm"
+          className="min-h-[300px] border-primary/20 focus:border-primary/50 focus:ring-primary/20 rounded-xl font-mono text-sm"
           data-testid="textarea-input"
         />
         
-        <Button
-          onClick={onTransform}
-          disabled={!value.trim() || isTransforming}
-          className="w-full"
-          data-testid="button-transform"
-        >
-          <Wand2 className="w-4 h-4 mr-2" />
-          {isTransforming ? "Transforming..." : "Transform to KB Article"}
-        </Button>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-sm text-muted-foreground">
+            Write your rough notes and ideas. The AI will structure them into a proper KB article.
+          </p>
+          
+          <Button
+            onClick={onTransform}
+            disabled={!value.trim() || isTransforming}
+            size="lg"
+            className="bg-gradient-to-r from-primary to-secondary hover:from-primary/90 hover:to-secondary/90 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300"
+            data-testid="button-transform"
+          >
+            {isTransforming ? (
+              <>
+                <Wand2 className="w-4 h-4 mr-2 animate-spin" />
+                Transforming...
+              </>
+            ) : (
+              <>
+                <Wand2 className="w-4 h-4 mr-2" />
+                Transform Article
+              </>
+            )}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   )

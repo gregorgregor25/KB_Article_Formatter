@@ -97,34 +97,64 @@ export default function MainLayout() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-background">
+    <div className="min-h-screen bg-background">
       <Header />
-      <div className="px-4 pt-2">
+      <div className="px-6 pt-2">
         <HealthStatus />
       </div>
       
-      <main className="flex-1 flex gap-4 p-4 min-h-0">
-        {/* Input Panel - 40% width */}
-        <div className="w-2/5 flex flex-col gap-4">
-          <InputPanel
-            value={inputText}
-            onChange={setInputText}
-            onTransform={handleTransform}
-            isTransforming={transformMutation.isPending}
-          />
-          
-          {/* Validation Panel */}
-          <div className="h-64">
-            <ValidationPanel htmlContent={htmlOutput} />
+      {/* Hero Section */}
+      <section className="relative overflow-hidden bg-gradient-to-r from-primary/5 via-accent to-secondary/5 border-b">
+        <div className="container mx-auto px-6 py-16">
+          <div className="max-w-4xl">
+            <h1 className="text-4xl font-bold text-foreground mb-4">
+              Transform your notes into professional knowledge base articles
+            </h1>
+            <p className="text-xl text-muted-foreground mb-8 max-w-2xl">
+              Convert rough notes and ideas into polished, structured articles that follow Zendesk Guide standards with AI-powered formatting.
+            </p>
+            <div className="flex items-center gap-6 text-sm text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-2 bg-primary rounded-full"></div>
+                <span>AI-Powered</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-2 bg-secondary rounded-full"></div>
+                <span>Real-time Validation</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-2 bg-primary rounded-full"></div>
+                <span>Auto-save Drafts</span>
+              </div>
+            </div>
           </div>
         </div>
-        
-        {/* Preview Panel - 60% width */}
-        <div className="flex-1">
-          <PreviewPanel 
-            htmlContent={htmlOutput}
-            isLoading={transformMutation.isPending}
-          />
+      </section>
+
+      {/* Main Content */}
+      <main className="container mx-auto px-6 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          {/* Input Section - Takes 2 columns on large screens */}
+          <div className="lg:col-span-2 space-y-6">
+            <InputPanel
+              value={inputText}
+              onChange={setInputText}
+              onTransform={handleTransform}
+              isTransforming={transformMutation.isPending}
+            />
+            
+            <ValidationPanel htmlContent={htmlOutput} />
+          </div>
+          
+          {/* Preview Section - Takes 1 column */}
+          <div className="lg:col-span-1">
+            <div className="sticky top-6">
+              <PreviewPanel 
+                htmlContent={htmlOutput}
+                isLoading={transformMutation.isPending}
+              />
+            </div>
+          </div>
         </div>
       </main>
     </div>

@@ -148,50 +148,70 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
 
   if (!htmlContent.trim()) {
     return (
-      <Card className="h-full">
+      <Card className="border-muted/50 shadow-lg">
         <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-muted-foreground" />
+          <CardTitle className="text-lg font-semibold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-muted-foreground" />
             Validation
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground text-center py-8">
-            No content to validate yet
-          </p>
+          <div className="flex items-center justify-center py-8">
+            <div className="text-center">
+              <div className="w-12 h-12 bg-gradient-to-br from-primary/10 to-secondary/10 rounded-xl flex items-center justify-center mx-auto mb-3">
+                <AlertCircle className="w-6 h-6 text-muted-foreground" />
+              </div>
+              <p className="text-sm text-muted-foreground">
+                No content to validate yet
+              </p>
+            </div>
+          </div>
         </CardContent>
       </Card>
     )
   }
 
   return (
-    <Card className="h-full">
+    <Card className="border-muted/50 shadow-lg hover:shadow-xl transition-all duration-300">
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base">Validation</CardTitle>
+          <CardTitle className="text-lg font-semibold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+            Validation
+          </CardTitle>
           <div className="flex gap-2">
-            <Badge variant={requiredPassed === requiredValidations.length ? "default" : "destructive"}>
+            <Badge 
+              variant={requiredPassed === requiredValidations.length ? "default" : "destructive"}
+              className={requiredPassed === requiredValidations.length 
+                ? "bg-primary text-primary-foreground border-primary/20" 
+                : "bg-destructive text-destructive-foreground"}
+            >
               {requiredPassed}/{requiredValidations.length} required
             </Badge>
-            <Badge variant="secondary">
+            <Badge 
+              variant="secondary"
+              className="bg-secondary/10 text-secondary border-secondary/20"
+            >
               {optionalPassed}/{optionalValidations.length} optional
             </Badge>
           </div>
         </div>
       </CardHeader>
       
-      <CardContent className="space-y-4">
-        <div>
-          <h4 className="text-sm font-medium mb-2 text-foreground">Required</h4>
-          <div className="space-y-2">
+      <CardContent className="space-y-6">
+        <div className="bg-gradient-to-br from-primary/5 to-transparent p-4 rounded-xl border border-primary/10">
+          <h4 className="text-sm font-semibold mb-3 text-foreground flex items-center gap-2">
+            <div className="w-2 h-2 bg-primary rounded-full"></div>
+            Required
+          </h4>
+          <div className="space-y-3">
             {requiredValidations.map((validation, index) => (
-              <div key={index} className="flex items-center gap-2 text-sm">
+              <div key={index} className="flex items-center gap-3 text-sm">
                 {validation.valid ? (
-                  <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
+                  <CheckCircle className="w-4 h-4 text-primary flex-shrink-0" />
                 ) : (
-                  <XCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
+                  <XCircle className="w-4 h-4 text-destructive flex-shrink-0" />
                 )}
-                <span className={validation.valid ? "text-foreground" : "text-muted-foreground"}>
+                <span className={validation.valid ? "text-foreground font-medium" : "text-muted-foreground"}>
                   {validation.label}
                 </span>
               </div>
@@ -200,17 +220,20 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
         </div>
         
         {optionalValidations.length > 0 && (
-          <div>
-            <h4 className="text-sm font-medium mb-2 text-foreground">Optional</h4>
-            <div className="space-y-2">
+          <div className="bg-gradient-to-br from-secondary/5 to-transparent p-4 rounded-xl border border-secondary/10">
+            <h4 className="text-sm font-semibold mb-3 text-foreground flex items-center gap-2">
+              <div className="w-2 h-2 bg-secondary rounded-full"></div>
+              Optional
+            </h4>
+            <div className="space-y-3">
               {optionalValidations.map((validation, index) => (
-                <div key={index} className="flex items-center gap-2 text-sm">
+                <div key={index} className="flex items-center gap-3 text-sm">
                   {validation.valid ? (
-                    <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
+                    <CheckCircle className="w-4 h-4 text-primary flex-shrink-0" />
                   ) : (
                     <XCircle className="w-4 h-4 text-orange-500 flex-shrink-0" />
                   )}
-                  <span className={validation.valid ? "text-foreground" : "text-muted-foreground"}>
+                  <span className={validation.valid ? "text-foreground font-medium" : "text-muted-foreground"}>
                     {validation.label}
                   </span>
                 </div>
