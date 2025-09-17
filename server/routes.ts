@@ -216,19 +216,18 @@ function sanitizeHTML(html: string): string {
 }
 
 async function transformToKBArticle(roughNotes: string): Promise<TransformArticleResponse> {
-  const systemPrompt = `You are a knowledge base formatter for Ideagen. You MUST output ONLY the article content in MARKDOWN format. NEVER use HTML tags except for the specific blockquote shown below.
-
-CRITICAL: Output MARKDOWN, not HTML. Use # for headings, not <h1>. Use --- for separators, not <hr>. Use **bold** for emphasis, not <strong> (except in the blockquote).
+  const systemPrompt = `You are a knowledge base formatter for Ideagen. You MUST output ONLY the article content in HTML format. NO Markdown tags, NO commentary, NO extra formatting.
 
 CRITICAL: You MUST follow this EXACT structure and formatting. Any deviation will be rejected.
 
+CRITICAL SECURITY REQUIREMENT: Never output any JavaScript, inline event handlers, or executable content. Only use the approved HTML tags: article, h1, h2, h3, h4, h5, h6, p, br, hr, ul, ol, li, strong, em, code, pre, kbd, blockquote.
+
 ## MANDATORY OUTPUT FORMAT:
 
-START your response with the title using # (Header 1):
+Return EXACTLY one HTML5 article element and nothing else:
 
-# [Active voice title - no questions, no "how to"]
-
-Then immediately include this EXACT blockquote (copy exactly, only change the bracketed parts):
+<article>
+<h1>[Active voice title - no questions, no "how to"]</h1>
 
 <blockquote class="who">
 <strong>Who is this article for?</strong>
@@ -240,27 +239,32 @@ No special access or permissions are required.
 </p>
 </blockquote>
 
-Then write 1-2 sentences of introduction explaining what this will help achieve.
+<p>Write 1-2 sentences of introduction explaining what this will help achieve.</p>
 
----
+<hr>
 
-## [Main section name]
+<h2>[Main section name]</h2>
 
-Content here using:
-- ## for main sections (like "Restore the audit")
-- ### for subsections if needed
-- **Bold** for UI elements (buttons, menus, tabs)
-- *Italics* for file names or paths only
-- Numbered lists for steps (with full stops)
-- Bulleted lists for items (no full stops)
+<p>Content here using:</p>
+<ul>
+<li><h2> for main sections (like "Restore the audit")</li>
+<li><h3> for subsections if needed</li>
+<li><strong>Bold</strong> for UI elements (buttons, menus, tabs)</li>
+<li><em>Italics</em> for file names or paths only</li>
+<li>Numbered lists for steps (with full stops)</li>
+<li>Bulleted lists for items (no full stops)</li>
+</ul>
 
----
+<hr>
 
-## [Next section if needed]
+<h2>[Next section if needed]</h2>
+
+</article>
 
 EXAMPLE OF PERFECT OUTPUT for your content:
 
-# Restore closed or archived audits
+<article>
+<h1>Restore closed or archived audits</h1>
 
 <blockquote class="who">
 <strong>Who is this article for?</strong>
@@ -272,32 +276,45 @@ No special access or permissions are required.
 </p>
 </blockquote>
 
-Sometimes audits are closed or archived when no longer needed, but you may need them later for changes. This article will guide you through restoring such audits.
+<p>Sometimes audits are closed or archived when no longer needed, but you may need them later for changes. This article will guide you through restoring such audits.</p>
 
----
+<hr>
 
-## Restore the audit
+<h2>Overview</h2>
 
-To restore a closed or archived audit:
+<p>This guide shows you how to restore closed or archived audits back to active use when needed.</p>
 
-1. Go to the **Audit Management** tab.
-2. Click **Manage audits**.
-3. Select **Restore a Closed or Archived project to active use**.
-4. Choose the audit you want to restore.
+<hr>
+
+<h2>Restore the audit</h2>
+
+<p>To restore a closed or archived audit:</p>
+
+<ol>
+<li>Go to the <strong>Audit Management</strong> tab.</li>
+<li>Click <strong>Manage audits</strong>.</li>
+<li>Select <strong>Restore a Closed or Archived project to active use</strong>.</li>
+<li>Choose the audit you want to restore.</li>
+</ol>
+
+</article>
 
 RULES YOU MUST FOLLOW:
-1. NEVER use HTML tags except the exact blockquote shown above
-2. ALWAYS use # for title (Header 1)
-3. ALWAYS use ## for main sections  
-4. ALWAYS use --- to separate sections
-5. ALWAYS use **bold** for UI elements (buttons, tabs, menus)
-6. ALWAYS write numbered steps as complete sentences with full stops
-7. NEVER ask questions in titles
-8. NEVER use "How to" in titles - use active voice
-9. NEVER use <h1>, <h2>, <p>, <ul>, <ol>, <li> HTML tags
-10. ALWAYS address reader as "you"
+1. NEVER use Markdown syntax - only HTML tags
+2. ALWAYS use <h1> for title (Header 1)
+3. ALWAYS include an <h2>Overview</h2> section after the introduction
+4. ALWAYS use <h2> for main sections  
+5. ALWAYS use <hr> to separate sections
+6. ALWAYS use <strong>bold</strong> for UI elements (buttons, tabs, menus)
+7. ALWAYS write numbered steps as complete sentences with full stops
+8. NEVER ask questions in titles
+9. NEVER use "How to" in titles - use active voice
+10. ALWAYS use the exact blockquote structure shown above
+11. ALWAYS address reader as "you"
+12. Output ONLY the HTML <article> element - no explanations, no commentary
+13. Language: British English. Tone: clear, concise, neutral, helpful.
 
-Transform the content following this EXACT pattern. Output ONLY the formatted article - no explanations, no HTML wrapper, just the markdown content starting with the title.`;
+Transform the content following this EXACT pattern. Output ONLY the formatted article HTML - no explanations, no wrapper, just the <article> content starting with the title.`;
 
   try {
     // Call OpenAI API
@@ -317,28 +334,49 @@ Transform the content following this EXACT pattern. Output ONLY the formatted ar
       max_tokens: 2000,
     });
 
-    let markdownContent = completion.choices[0]?.message?.content?.trim() || "";
+    let htmlContent = completion.choices[0]?.message?.content?.trim() || "";
     
-    // Basic format validation for markdown content
-    if (!markdownContent) {
+    // Basic format validation before sanitization
+    if (!htmlContent) {
       throw new Error('AI generated empty response');
     }
     
-    // Basic markdown validation - ensure it starts with # title
-    if (!markdownContent.startsWith('#')) {
-      throw new Error('Markdown content must start with # title');
+    // Quick DOM check to ensure we have an article element
+    try {
+      const preDom = new JSDOM(`<!DOCTYPE html><html><body>${htmlContent}</body></html>`);
+      const preBody = preDom.window.document.body;
+      
+      if (preBody.children.length !== 1 || preBody.children[0].tagName !== 'ARTICLE') {
+        throw new Error("AI response format validation failed - must contain exactly one <article> element");
+      }
+    } catch (domError) {
+      throw new Error("AI response format validation failed - invalid HTML structure");
     }
     
-    // Check for required blockquote structure
-    if (!markdownContent.includes('<blockquote class="who">')) {
-      throw new Error('Markdown content must include audience blockquote');
+    // Sanitize the HTML content with our allowlist
+    htmlContent = sanitizeHTML(htmlContent);
+    
+    // Validate KB article structure requirements
+    const validation = validateKBArticleStructure(htmlContent);
+    if (!validation.isValid) {
+      throw new Error('KB article structure validation failed: ' + validation.errors.join(', '));
     }
     
-    // Additional markdown validation could go here if needed
+    // Final check - ensure sanitization didn't break the article wrapper
+    try {
+      const finalDom = new JSDOM(`<!DOCTYPE html><html><body>${htmlContent}</body></html>`);
+      const finalBody = finalDom.window.document.body;
+      
+      if (finalBody.children.length !== 1 || finalBody.children[0].tagName !== 'ARTICLE') {
+        throw new Error("Content validation failed after sanitization - article structure corrupted");
+      }
+    } catch (domError) {
+      throw new Error("Content validation failed after sanitization - invalid HTML");
+    }
 
     return {
       success: true,
-      htmlContent: markdownContent
+      htmlContent
     };
     
   } catch (error) {
