@@ -1,15 +1,83 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { transformArticleSchema, type TransformArticleRequest, type TransformArticleResponse } from "@shared/schema";
+import { transformArticleSchema, type TransformArticleRequest, type TransformArticleResponse, type ApiKey, insertApiKeySchema } from "@shared/schema";
 import OpenAI from 'openai';
 import { JSDOM } from 'jsdom';
 import DOMPurify from 'dompurify';
 import { z } from 'zod';
+import { randomBytes, scryptSync, createCipheriv, createDecipheriv } from 'crypto';
+// From blueprint javascript_auth_all_persistance
+import { setupAuth } from "./auth";
 
+// Encryption key for API keys (use environment variable in production)
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'default-dev-key-change-in-prod';
+
+// Encrypt API key for secure storage using modern Node.js crypto
+function encryptApiKey(apiKey: string): string {
+  try {
+    const iv = randomBytes(16);
+    const key = scryptSync(ENCRYPTION_KEY, 'salt', 32);
+    const cipher = createCipheriv('aes-256-cbc', key, iv);
+    
+    let encrypted = cipher.update(apiKey, 'utf8', 'hex');
+    encrypted += cipher.final('hex');
+    
+    return iv.toString('hex') + ':' + encrypted;
+  } catch (error) {
+    throw new Error('Failed to encrypt API key');
+  }
+}
+
+// Decrypt API key for use
+function decryptApiKey(encryptedKey: string): string {
+  try {
+    const parts = encryptedKey.split(':');
+    if (parts.length !== 2) {
+      throw new Error('Invalid encrypted key format');
+    }
+    
+    const iv = Buffer.from(parts[0], 'hex');
+    const encrypted = parts[1];
+    const key = scryptSync(ENCRYPTION_KEY, 'salt', 32);
+    const decipher = createDecipheriv('aes-256-cbc', key, iv);
+    
+    let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+    decrypted += decipher.final('utf8');
+    
+    return decrypted;
+  } catch (error) {
+    throw new Error('Failed to decrypt API key');
+  }
+}
+
+// Initialize OpenAI client with fallback to environment variable
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
+
+// Function to get OpenAI client with stored API key or fallback
+async function getOpenAIClient(): Promise<OpenAI> {
+  try {
+    // Try to get stored OpenAI API key first
+    const storedKey = await storage.getActiveApiKey('openai');
+    if (storedKey) {
+      const decryptedKey = decryptApiKey(storedKey.encryptedKey);
+      // Update last used timestamp
+      await storage.updateApiKey(storedKey.id, { lastUsed: new Date() });
+      return new OpenAI({ apiKey: decryptedKey });
+    }
+  } catch (error) {
+    console.log('No stored OpenAI key found, using environment variable');
+  }
+  
+  // Fallback to environment variable
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error('No OpenAI API key configured. Please add a key in the admin panel or set OPENAI_API_KEY environment variable.');
+  }
+  
+  return openai;
+}
 
 // Define simplified Zod schema for structured article generation
 const ArticleSchema = z.object({
@@ -114,16 +182,41 @@ const KB_ARTICLE_CONFIG = {
 };
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Setup authentication (from blueprint javascript_auth_all_persistance)
+  setupAuth(app);
+
   // Health check endpoint
-  app.get("/api/health", (req, res) => {
-    const hasOpenAIKey = !!process.env.OPENAI_API_KEY;
+  app.get("/api/health", async (req, res) => {
+    // Check if OpenAI is available via stored key or environment
+    let openaiConfigured = false;
+    let openaiMessage = "";
+    
+    try {
+      const storedKey = await storage.getActiveApiKey('openai');
+      if (storedKey) {
+        openaiConfigured = true;
+        openaiMessage = "OpenAI API key configured via admin panel";
+      } else if (process.env.OPENAI_API_KEY) {
+        openaiConfigured = true;
+        openaiMessage = "OpenAI API key configured via environment variable";
+      } else {
+        openaiMessage = "No OpenAI API key configured";
+      }
+    } catch (error) {
+      if (process.env.OPENAI_API_KEY) {
+        openaiConfigured = true;
+        openaiMessage = "OpenAI API key configured via environment variable";
+      } else {
+        openaiMessage = "No OpenAI API key configured";
+      }
+    }
     
     res.json({
       status: "ok",
       services: {
         openai: {
-          configured: hasOpenAIKey,
-          message: hasOpenAIKey ? "OpenAI API key configured" : "OpenAI API key missing"
+          configured: openaiConfigured,
+          message: openaiMessage
         }
       },
       timestamp: new Date().toISOString()
@@ -185,6 +278,94 @@ export async function registerRoutes(app: Express): Promise<Server> {
           htmlContent: ""
         } as TransformArticleResponse);
       }
+    }
+  });
+
+  // Middleware to check admin access
+  const requireAdmin = (req: any, res: any, next: any) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    if (!req.user?.isAdmin) {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+    next();
+  };
+
+  // API Key Management Routes (Admin only)
+  
+  // Get all API keys for the current admin
+  app.get("/api/admin/api-keys", requireAdmin, async (req, res) => {
+    try {
+      const apiKeys = await storage.getApiKeys(req.user!.id);
+      // Return API keys without decrypted values for security
+      const safeKeys = apiKeys.map(key => ({
+        ...key,
+        encryptedKey: key.encryptedKey.substring(0, 8) + '...' // Show only first 8 chars
+      }));
+      res.json(safeKeys);
+    } catch (error) {
+      console.error('Get API keys error:', error);
+      res.status(500).json({ error: 'Failed to retrieve API keys' });
+    }
+  });
+
+  // Add new API key
+  app.post("/api/admin/api-keys", requireAdmin, async (req, res) => {
+    try {
+      const validatedData = insertApiKeySchema.parse(req.body);
+      
+      // Encrypt the API key before storing
+      const encryptedKey = encryptApiKey(validatedData.apiKey);
+      
+      const apiKey = await storage.createApiKey({
+        provider: validatedData.provider,
+        keyName: validatedData.keyName,
+        encryptedKey: encryptedKey,
+        createdBy: req.user!.id
+      });
+
+      res.status(201).json({
+        ...apiKey,
+        encryptedKey: apiKey.encryptedKey.substring(0, 8) + '...' // Return masked version
+      });
+    } catch (error) {
+      console.error('Add API key error:', error);
+      if (error instanceof z.ZodError) {
+        res.status(400).json({ error: 'Invalid data provided' });
+      } else {
+        res.status(500).json({ error: 'Failed to add API key' });
+      }
+    }
+  });
+
+  // Delete API key
+  app.delete("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteApiKey(req.params.id);
+      res.status(200).json({ message: 'API key deleted successfully' });
+    } catch (error) {
+      console.error('Delete API key error:', error);
+      res.status(500).json({ error: 'Failed to delete API key' });
+    }
+  });
+
+  // Get active API key for a provider (internal use)
+  app.get("/api/admin/active-key/:provider", requireAdmin, async (req, res) => {
+    try {
+      const apiKey = await storage.getActiveApiKey(req.params.provider);
+      if (!apiKey) {
+        return res.status(404).json({ error: 'No active API key found for this provider' });
+      }
+      
+      // Decrypt and return the actual key (admin access only)
+      const decryptedKey = decryptApiKey(apiKey.encryptedKey);
+      await storage.updateApiKey(apiKey.id, { lastUsed: new Date() });
+      
+      res.json({ key: decryptedKey });
+    } catch (error) {
+      console.error('Get active API key error:', error);
+      res.status(500).json({ error: 'Failed to retrieve API key' });
     }
   });
 
@@ -304,6 +485,17 @@ function sanitizeHTML(html: string): string {
 }
 
 async function transformToKBArticle(roughNotes: string): Promise<TransformArticleResponse> {
+  // Get OpenAI client with stored key or fallback
+  let openaiClient: OpenAI;
+  try {
+    openaiClient = await getOpenAIClient();
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "OpenAI configuration error",
+      htmlContent: ""
+    };
+  }
   const systemPrompt = `You are a knowledge base content analyzer for Ideagen. Analyze the provided content and extract structured information to create a knowledge base article.
 
 INSTRUCTIONS:
@@ -327,8 +519,8 @@ FORMATTING REQUIREMENTS:
 - End numbered steps with full stops, bullets without`;
 
   try {
-    // Call OpenAI API with structured JSON output
-    const completion = await openai.chat.completions.create({
+    // Call OpenAI API with structured JSON output using stored or environment key
+    const completion = await openaiClient.chat.completions.create({
       model: "gpt-4o",
       messages: [
         {
