@@ -24,7 +24,7 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
     const h1Elements = tempDiv.querySelectorAll('h1')
     const h2Elements = tempDiv.querySelectorAll('h2')
     const hrElements = tempDiv.querySelectorAll('hr')
-    const audiencePara = tempDiv.querySelector('p.audience')
+    const audienceSection = tempDiv.querySelector('blockquote.who')
     
     return [
       {
@@ -38,8 +38,8 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
         required: true
       },
       {
-        label: "Audience paragraph",
-        valid: !!audiencePara && audiencePara.innerHTML.includes("<strong>Audience:</strong>"),
+        label: "Audience section",
+        valid: !!audienceSection && audienceSection.innerHTML.includes("<strong>Who is this article for?</strong>"),
         required: true
       },
       {

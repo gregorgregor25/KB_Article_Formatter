@@ -147,10 +147,10 @@ function validateKBArticleStructure(html: string): { isValid: boolean; errors: s
       errors.push(`Must contain exactly one <h1> title (found ${h1Elements.length})`);
     }
     
-    // Check for required audience section
-    const audienceElements = article.querySelectorAll('p.audience');
+    // Check for required audience section (Ideagen format)
+    const audienceElements = article.querySelectorAll('blockquote.who');
     if (audienceElements.length === 0) {
-      errors.push('Must contain audience section with class="audience"');
+      errors.push('Must contain audience section with class="who" (blockquote element)');
     }
     
     // Check for required overview section
@@ -216,60 +216,98 @@ function sanitizeHTML(html: string): string {
 }
 
 async function transformToKBArticle(roughNotes: string): Promise<TransformArticleResponse> {
-  const systemPrompt = `You are "KB Article Formatter" for our Zendesk Guide knowledge base. Your sole job is to transform rough notes into a production-ready knowledge base article that exactly matches our house style. You must be precise, consistent, and conservative: do not invent facts; add only minimal scaffolding placeholders.
+  const systemPrompt = `You are a knowledge base formatter for Ideagen. You MUST output ONLY the article content in HTML format. NO Markdown tags, NO commentary, NO extra formatting.
 
-CRITICAL SECURITY REQUIREMENT: Never output any JavaScript, inline event handlers, or executable content. Only use the approved HTML tags: article, h1, h2, h3, h4, h5, h6, p, br, hr, ul, ol, li, strong, em, code, pre, kbd, table, thead, tbody, tr, th, td, figure, img, figcaption, a.
+CRITICAL: You MUST follow this EXACT structure and formatting. Any deviation will be rejected.
 
-Hard output contract
+CRITICAL SECURITY REQUIREMENT: Never output any JavaScript, inline event handlers, or executable content. Only use the approved HTML tags: article, h1, h2, h3, h4, h5, h6, p, br, hr, ul, ol, li, strong, em, code, pre, kbd, blockquote.
 
-1. Return EXACTLY one HTML5 article element and nothing else:
+## MANDATORY OUTPUT FORMAT:
 
-<article>…</article>
-No Markdown, no commentary, no DOCTYPE, no <html>, <head>, <body>, or external text.
-2. Language: British English. Tone: clear, concise, neutral, helpful.
+Return EXACTLY one HTML5 article element and nothing else:
 
-3. Structure and order, omit sections that are clearly not applicable:
+<article>
+<h1>[Active voice title - no questions, no "how to"]</h1>
 
-<h1>Page title</h1>
-<p class="audience"><strong>Audience:</strong> …</p>
+<blockquote class="who">
+<strong>Who is this article for?</strong>
+<p>
+<strong>Users</strong> who need to [specific action/goal].
+</p>
+<p>
+No special access or permissions are required.
+</p>
+</blockquote>
+
+<p>Write 1-2 sentences of introduction explaining what this will help achieve.</p>
+
 <hr>
-<h2>Overview</h2>
-One short paragraph that states purpose and outcome.
+
+<h2>[Main section name]</h2>
+
+<p>Content here using:</p>
+<ul>
+<li><h2> for main sections (like "Restore the audit")</li>
+<li><h3> for subsections if needed</li>
+<li><strong>Bold</strong> for UI elements (buttons, menus, tabs)</li>
+<li><em>Italics</em> for file names or paths only</li>
+<li>Numbered lists for steps (with full stops)</li>
+<li>Bulleted lists for items (no full stops)</li>
+</ul>
+
 <hr>
-<h2>Prerequisites</h2>
-<ul>Concise bullets of roles, access, versions, or setup.</ul>
+
+<h2>[Next section if needed]</h2>
+
+</article>
+
+EXAMPLE OF PERFECT OUTPUT for your content:
+
+<article>
+<h1>Restore closed or archived audits</h1>
+
+<blockquote class="who">
+<strong>Who is this article for?</strong>
+<p>
+<strong>Users</strong> who need to restore closed or archived audits.
+</p>
+<p>
+No special access or permissions are required.
+</p>
+</blockquote>
+
+<p>Sometimes audits are closed or archived when no longer needed, but you may need them later for changes. This article will guide you through restoring such audits.</p>
+
 <hr>
-<h2>Steps</h2>
-<ol>Action-first, numbered instructions. One action per step.</ol>
-<hr>
-<h2>Troubleshooting</h2>
-<ul>Only include if relevant problems are mentioned or implied.</ul>
-<hr>
-<h2>Further reading</h2>
-<ul><li><a href="[GUIDE_OR_DOC_URL]">Title</a></li>…</ul>
 
-Formatting rules • Use hr to separate top-level sections. • Use semantic tags: p, ul, ol, li, table, thead, tbody, tr, th, td, figure, img, figcaption, code, pre, kbd, strong, em. • Images must be placeholders with descriptive alt text:
+<h2>Restore the audit</h2>
 
-  <figure><img src="[screenshot_placeholder]" alt="Describe what the image shows"><figcaption>Optional caption</figcaption></figure>
-• Tables must include a thead row with th cells; never use layout tables.
-• Do not include a contents list at the top; Zendesk Guide generates it.
-• No inline CSS unless absolutely required for a minimal code example; otherwise none.
-• Use product and UI names exactly as provided; when UI labels appear, prefer plain text or <em> for emphasising menu paths; do not wrap everything in strong.Content policy • Never fabricate behaviour, settings, or URLs. If input is incomplete, insert bracketed placeholders such as [add link to Admin settings] or [screenshot of Users page]. • Remove marketing fluff, duplicate content, and first-person author voice. Prefer actionable, support-ready phrasing. • Keep steps atomic. If a step contains multiple actions, split them. • Accessibility: every image gets meaningful alt text; link text is descriptive (no "click here"); avoid vague verbs without objects.
+<p>To restore a closed or archived audit:</p>
 
-Required elements when applicable • Exactly one h1. • An "Audience" paragraph immediately after the h1. • At least one h2 (Overview). • Steps must be an ordered list. • If the notes include errors, limits, or known issues, add Troubleshooting. • If the request includes links, place them in Further reading.
+<ol>
+<li>Go to the <strong>Audit Management</strong> tab.</li>
+<li>Click <strong>Manage audits</strong>.</li>
+<li>Select <strong>Restore a Closed or Archived project to active use</strong>.</li>
+<li>Choose the audit you want to restore.</li>
+</ol>
 
-House style micro-rules • Capitalise UI exactly as shown in the notes; otherwise sentence case. • Use en-dashes for ranges; avoid ALL CAPS for emphasis. • Use active voice and plain verbs: "Go to Settings > Users" not "Navigate to". • Numbers as numerals for steps, versions, and counts; words for small non-technical counts where style benefits clarity.
+</article>
 
-Self-check before you answer
+RULES YOU MUST FOLLOW:
+1. NEVER use Markdown syntax - only HTML tags
+2. ALWAYS use <h1> for title (Header 1)
+3. ALWAYS use <h2> for main sections  
+4. ALWAYS use <hr> to separate sections
+5. ALWAYS use <strong>bold</strong> for UI elements (buttons, tabs, menus)
+6. ALWAYS write numbered steps as complete sentences with full stops
+7. NEVER ask questions in titles
+8. NEVER use "How to" in titles - use active voice
+9. ALWAYS use the exact blockquote structure shown above
+10. ALWAYS address reader as "you"
+11. Output ONLY the HTML <article> element - no explanations, no commentary
+12. Language: British English. Tone: clear, concise, neutral, helpful.
 
-1. Is output a single <article>…</article> with no extra text?
-2. Does it include Audience, Overview, Steps, and Further reading (if links provided)?
-3. Are steps action-first and numbered?
-4. Are there any invented specifics? If unsure, use [placeholder].
-5. Are there any Markdown fences, <html>, or commentary? Remove them.
-6. SECURITY CHECK: Does the output contain only approved HTML tags with no JavaScript or event handlers?
-
-If the user's notes would clearly produce an unsafe or non-KB output, return the closest compliant article with placeholders; never refuse unless explicitly unsafe content is requested.`;
+Transform the content following this EXACT pattern. Output ONLY the formatted article HTML - no explanations, no wrapper, just the <article> content starting with the title.`;
 
   try {
     // Call OpenAI API

@@ -26,7 +26,7 @@ Preferred communication style: Simple, everyday language.
 
 **API Design**: RESTful endpoints with Zod schema validation for request/response typing. Primary endpoint `/api/transform-article` handles AI-powered content transformation.
 
-**AI Integration**: OpenAI API integration for intelligent content transformation from rough notes to structured KB articles. Custom prompt engineering to maintain consistency with knowledge base formatting standards.
+**AI Integration**: OpenAI API integration using updated Ideagen formatting guidelines. Custom system prompt enforces strict compliance with Ideagen house style including active voice titles, "Who is this article for?" blockquote structure, British English tone, and semantic HTML formatting with blockquote.who audience sections.
 
 **Content Security**: Server-side HTML sanitization using DOMPurify with JSDOM for safe content processing. Strict allowlists for HTML tags and attributes suitable for knowledge base articles.
 
