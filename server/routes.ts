@@ -19,7 +19,7 @@ const ALLOWED_TAGS = [
   'article', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr',
   'ul', 'ol', 'li', 'strong', 'em', 'code', 'pre', 'kbd',
   'table', 'thead', 'tbody', 'tr', 'th', 'td',
-  'figure', 'img', 'figcaption', 'a'
+  'figure', 'img', 'figcaption', 'a', 'blockquote'
 ];
 
 const ALLOWED_ATTR = ['class', 'src', 'alt', 'href'];
@@ -280,6 +280,12 @@ No special access or permissions are required.
 
 <hr>
 
+<h2>Overview</h2>
+
+<p>This guide shows you how to restore closed or archived audits back to active use when needed.</p>
+
+<hr>
+
 <h2>Restore the audit</h2>
 
 <p>To restore a closed or archived audit:</p>
@@ -296,16 +302,17 @@ No special access or permissions are required.
 RULES YOU MUST FOLLOW:
 1. NEVER use Markdown syntax - only HTML tags
 2. ALWAYS use <h1> for title (Header 1)
-3. ALWAYS use <h2> for main sections  
-4. ALWAYS use <hr> to separate sections
-5. ALWAYS use <strong>bold</strong> for UI elements (buttons, tabs, menus)
-6. ALWAYS write numbered steps as complete sentences with full stops
-7. NEVER ask questions in titles
-8. NEVER use "How to" in titles - use active voice
-9. ALWAYS use the exact blockquote structure shown above
-10. ALWAYS address reader as "you"
-11. Output ONLY the HTML <article> element - no explanations, no commentary
-12. Language: British English. Tone: clear, concise, neutral, helpful.
+3. ALWAYS include an <h2>Overview</h2> section after the introduction
+4. ALWAYS use <h2> for main sections  
+5. ALWAYS use <hr> to separate sections
+6. ALWAYS use <strong>bold</strong> for UI elements (buttons, tabs, menus)
+7. ALWAYS write numbered steps as complete sentences with full stops
+8. NEVER ask questions in titles
+9. NEVER use "How to" in titles - use active voice
+10. ALWAYS use the exact blockquote structure shown above
+11. ALWAYS address reader as "you"
+12. Output ONLY the HTML <article> element - no explanations, no commentary
+13. Language: British English. Tone: clear, concise, neutral, helpful.
 
 Transform the content following this EXACT pattern. Output ONLY the formatted article HTML - no explanations, no wrapper, just the <article> content starting with the title.`;
 
