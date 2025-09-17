@@ -1,0 +1,373 @@
+// REPLIT IMPLEMENTATION GUIDE
+// Complete code for your Replit web app to format KB articles using OpenAI
+
+// 1. INSTALL DEPENDENCIES (run in Replit shell)
+// npm install express cors dotenv
+
+// 2. CREATE .env FILE (in your Replit project root)
+// Add this line to your .env file:
+// OPENAI_API_KEY=your_openai_api_key_here
+
+// 3. MAIN SERVER FILE (server.js or index.js)
+
+const express = require('express');
+const cors = require('cors');
+require('dotenv').config();
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static('public')); // Serve your HTML/CSS files
+
+// The complete system prompt for ChatGPT - ULTRA STRICT VERSION
+const IDEAGEN_KB_SYSTEM_PROMPT = `You are a knowledge base formatter for Ideagen. You MUST output ONLY the article content in markdown format. NO HTML tags, NO <article> wrapper, NO extra formatting.
+
+CRITICAL: You MUST follow this EXACT structure and formatting. Any deviation will be rejected.
+
+## MANDATORY OUTPUT FORMAT:
+
+START your response with the title using # (Header 1):
+
+# [Active voice title - no questions, no "how to"]
+
+Then immediately include this EXACT blockquote (copy exactly, only change the bracketed parts):
+
+<blockquote class="who">
+<strong>Who is this article for?</strong>
+<p>
+<strong>Users</strong> who need to [specific action/goal].
+</p>
+<p>
+No special access or permissions are required.
+</p>
+</blockquote>
+
+Then write 1-2 sentences of introduction explaining what this will help achieve.
+
+---
+
+## [Main section name]
+
+Content here using:
+- ## for main sections (like "Restore the audit")
+- ### for subsections if needed
+- **Bold** for UI elements (buttons, menus, tabs)
+- *Italics* for file names or paths only
+- Numbered lists for steps (with full stops)
+- Bulleted lists for items (no full stops)
+
+---
+
+## [Next section if needed]
+
+EXAMPLE OF PERFECT OUTPUT for your content:
+
+# Restore closed or archived audits
+
+<blockquote class="who">
+<strong>Who is this article for?</strong>
+<p>
+<strong>Users</strong> who need to restore closed or archived audits.
+</p>
+<p>
+No special access or permissions are required.
+</p>
+</blockquote>
+
+Sometimes audits are closed or archived when no longer needed, but you may need them later for changes. This article will guide you through restoring such audits.
+
+---
+
+## Restore the audit
+
+To restore a closed or archived audit:
+
+1. Go to the **Audit Management** tab.
+2. Click **Manage audits**.
+3. Select **Restore a Closed or Archived project to active use**.
+4. Choose the audit you want to restore.
+
+RULES YOU MUST FOLLOW:
+1. NEVER use HTML tags except the exact blockquote shown above
+2. ALWAYS use # for title (Header 1)
+3. ALWAYS use ## for main sections  
+4. ALWAYS use --- to separate sections
+5. ALWAYS use **bold** for UI elements (buttons, tabs, menus)
+6. ALWAYS write numbered steps as complete sentences with full stops
+7. NEVER ask questions in titles
+8. NEVER use "How to" in titles - use active voice
+9. NEVER use <h1>, <h2>, <p>, <ul>, <ol>, <li> HTML tags
+10. ALWAYS address reader as "you"
+
+Transform the content following this EXACT pattern. Output ONLY the formatted article - no explanations, no HTML wrapper, just the markdown content starting with the title.`;
+
+// API endpoint to format KB articles
+app.post('/api/format-article', async (req, res) => {
+  try {
+    const { content, articleType = 'general' } = req.body;
+
+    // Validate input
+    if (!content || content.trim().length === 0) {
+      return res.status(400).json({ 
+        error: 'No content provided', 
+        message: 'Please paste some content to format' 
+      });
+    }
+
+    // Prepare the user message based on article type
+    let userMessage = `Transform this content into a properly formatted Ideagen knowledge base article: ${content}`;
+    
+    if (articleType === 'troubleshooting') {
+      userMessage += '\n\nNote: This is a troubleshooting article, so use a matter-of-fact, solution-focused tone.';
+    } else if (articleType === 'feature') {
+      userMessage += '\n\nNote: This is a feature explanation article, so use a conversational, engaging tone.';
+    }
+
+    // Call OpenAI API
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o', // Use GPT-4o for best results
+        messages: [
+          {
+            role: 'system',
+            content: IDEAGEN_KB_SYSTEM_PROMPT
+          },
+          {
+            role: 'user',
+            content: userMessage
+          }
+        ],
+        temperature: 0.1, // Very low for consistency
+        max_tokens: 4000,
+        top_p: 0.1 // Additional consistency control
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenAI API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    
+    // Extract the formatted article
+    const formattedArticle = data.choices[0].message.content;
+
+    // Return the formatted article
+    res.json({
+      success: true,
+      formattedArticle: formattedArticle,
+      originalLength: content.length,
+      formattedLength: formattedArticle.length,
+      timestamp: new Date().toISOString()
+    });
+
+  } catch (error) {
+    console.error('Error formatting article:', error);
+    res.status(500).json({
+      error: 'Failed to format article',
+      message: error.message,
+      details: 'Check your OpenAI API key and internet connection'
+    });
+  }
+});
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+  res.json({ 
+    status: 'OK', 
+    service: 'KB Article Formatter',
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Start server
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`🚀 KB Article Formatter running on port ${PORT}`);
+  console.log(`📝 Ready to format articles with Ideagen guidelines!`);
+});
+
+// 4. HTML FILE (public/index.html)
+// Update your existing HTML or create this structure:
+
+const HTML_TEMPLATE = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KB Article Formatter</title>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            max-width: 1200px; 
+            margin: 0 auto; 
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 20px; 
+            height: 80vh;
+        }
+        .input-section, .output-section { 
+            background: white; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        textarea { 
+            width: 100%; 
+            height: 300px; 
+            margin-bottom: 10px; 
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        select { 
+            padding: 8px; 
+            margin-right: 10px; 
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button { 
+            background: #007cba; 
+            color: white; 
+            padding: 10px 20px; 
+            border: none; 
+            border-radius: 4px; 
+            cursor: pointer;
+        }
+        button:hover { background: #005a87; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .output { 
+            height: 400px; 
+            overflow-y: auto; 
+            border: 1px solid #ddd; 
+            padding: 15px;
+            background: #fafafa;
+            border-radius: 4px;
+        }
+        .loading { text-align: center; color: #666; }
+        .error { color: #d32f2f; background: #ffebee; padding: 10px; border-radius: 4px; }
+        .success { color: #388e3c; background: #e8f5e8; padding: 10px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>🔧 KB Article Formatter</h1>
+    <p>Paste your raw content below and transform it into a professional Ideagen knowledge base article.</p>
+    
+    <div class="container">
+        <div class="input-section">
+            <h3>Input Content</h3>
+            <textarea id="inputContent" placeholder="Paste your rough notes, steps, or content here..."></textarea>
+            
+            <div>
+                <select id="articleType">
+                    <option value="general">General Article</option>
+                    <option value="troubleshooting">Troubleshooting</option>
+                    <option value="feature">Feature Guide</option>
+                </select>
+                
+                <button id="formatBtn" onclick="formatArticle()">✨ Transform Article</button>
+            </div>
+            
+            <div id="status" style="margin-top: 10px;"></div>
+        </div>
+        
+        <div class="output-section">
+            <h3>Formatted Article</h3>
+            <div id="output" class="output">
+                <p style="color: #666; text-align: center;">Your formatted article will appear here...</p>
+            </div>
+            
+            <button onclick="copyToClipboard()" style="margin-top: 10px;">📋 Copy Article</button>
+        </div>
+    </div>
+
+    <script>
+        async function formatArticle() {
+            const content = document.getElementById('inputContent').value.trim();
+            const articleType = document.getElementById('articleType').value;
+            const formatBtn = document.getElementById('formatBtn');
+            const output = document.getElementById('output');
+            const status = document.getElementById('status');
+
+            if (!content) {
+                status.innerHTML = '<div class="error">Please paste some content first!</div>';
+                return;
+            }
+
+            // Show loading state
+            formatBtn.disabled = true;
+            formatBtn.textContent = '⏳ Formatting...';
+            output.innerHTML = '<div class="loading">ChatGPT is formatting your article...</div>';
+            status.innerHTML = '';
+
+            try {
+                const response = await fetch('/api/format-article', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        content: content,
+                        articleType: articleType
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    // Convert markdown to HTML for display
+                    output.innerHTML = \`<pre style="white-space: pre-wrap; font-family: inherit;">\${result.formattedArticle}</pre>\`;
+                    status.innerHTML = \`<div class="success">✅ Article formatted successfully! (\${result.originalLength} → \${result.formattedLength} characters)</div>\`;
+                } else {
+                    throw new Error(result.message || 'Unknown error');
+                }
+
+            } catch (error) {
+                console.error('Error:', error);
+                output.innerHTML = \`<div class="error">❌ Error: \${error.message}</div>\`;
+                status.innerHTML = '<div class="error">Failed to format article. Please try again.</div>';
+            } finally {
+                // Reset button
+                formatBtn.disabled = false;
+                formatBtn.textContent = '✨ Transform Article';
+            }
+        }
+
+        function copyToClipboard() {
+            const output = document.getElementById('output');
+            const text = output.textContent || output.innerText;
+            
+            if (text && text !== 'Your formatted article will appear here...') {
+                navigator.clipboard.writeText(text).then(() => {
+                    alert('📋 Article copied to clipboard!');
+                }).catch(() => {
+                    alert('❌ Failed to copy. Please select and copy manually.');
+                });
+            } else {
+                alert('⚠️ No article to copy yet!');
+            }
+        }
+
+        // Allow Enter key to format (Ctrl+Enter)
+        document.getElementById('inputContent').addEventListener('keydown', function(e) {
+            if (e.ctrlKey && e.key === 'Enter') {
+                formatArticle();
+            }
+        });
+    </script>
+</body>
+</html>
+`;
+
+// Export for reference
+module.exports = { IDEAGEN_KB_SYSTEM_PROMPT, HTML_TEMPLATE };
