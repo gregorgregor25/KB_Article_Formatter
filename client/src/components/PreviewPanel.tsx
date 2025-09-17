@@ -56,7 +56,7 @@ export default function PreviewPanel({ htmlContent, isLoading = false }: Preview
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <CardTitle className="text-lg font-semibold bg-gradient-to-r from-secondary to-primary bg-clip-text text-transparent">
+            <CardTitle className="text-lg font-semibold text-secondary">
               Article Preview
             </CardTitle>
             {validations.length > 0 && (

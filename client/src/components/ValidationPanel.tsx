@@ -150,7 +150,7 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
     return (
       <Card className="border-muted/50 shadow-lg">
         <CardHeader>
-          <CardTitle className="text-lg font-semibold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent flex items-center gap-2">
+          <CardTitle className="text-lg font-semibold text-primary flex items-center gap-2">
             <AlertCircle className="w-5 h-5 text-muted-foreground" />
             Validation
           </CardTitle>
@@ -175,7 +175,7 @@ export default function ValidationPanel({ htmlContent }: ValidationPanelProps) {
     <Card className="border-muted/50 shadow-lg hover:shadow-xl transition-all duration-300">
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-lg font-semibold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+          <CardTitle className="text-lg font-semibold text-primary">
             Validation
           </CardTitle>
           <div className="flex gap-2">

@@ -114,7 +114,7 @@ Prevention:
     <Card className="border-primary/20 shadow-lg hover:shadow-xl transition-all duration-300">
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-lg font-semibold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+          <CardTitle className="text-lg font-semibold text-primary">
             Input Notes
           </CardTitle>
           <div className="flex items-center gap-2">

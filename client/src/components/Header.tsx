@@ -15,7 +15,7 @@ export default function Header() {
               <Zap className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h1 className="text-xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+              <h1 className="text-xl font-bold text-primary">
                 KB Article Formatter
               </h1>
               <p className="text-sm text-muted-foreground">AI-powered documentation tool</p>
