@@ -5,24 +5,99 @@ import { transformArticleSchema, type TransformArticleRequest, type TransformArt
 import OpenAI from 'openai';
 import { JSDOM } from 'jsdom';
 import DOMPurify from 'dompurify';
+import { z } from 'zod';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
 
+// Define simplified Zod schema for structured article generation
+const ArticleSchema = z.object({
+  audience: z.object({
+    role: z.enum(['Users', 'Administrators', 'IT Administrators', 'CS Engineers']),
+    need: z.string(),
+    permissions: z.enum([
+      'No elevated permissions are required.',
+      'Elevated permissions are required.',
+      'Administrator access is required.',
+      'IT Administrator access is required.'
+    ])
+  }),
+  intro: z.string().describe('Single sentence explaining what this article covers'),
+  sections: z.array(z.object({
+    title: z.string(),
+    content: z.string().describe('Main content including any steps, bullets, or callouts')
+  }))
+});
+
+type ArticleStructure = z.infer<typeof ArticleSchema>;
+
 // Create a server-side DOMPurify instance
 const window = new JSDOM('').window;
 const purify = DOMPurify(window);
 
-// Configure DOMPurify with an allowlist for KB articles
+// Configure DOMPurify with an allowlist for KB articles (no article/h1 per new format)
 const ALLOWED_TAGS = [
-  'article', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr',
+  'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr',
   'ul', 'ol', 'li', 'strong', 'em', 'code', 'pre', 'kbd',
   'table', 'thead', 'tbody', 'tr', 'th', 'td',
   'figure', 'img', 'figcaption', 'a', 'blockquote'
 ];
 
-const ALLOWED_ATTR = ['class', 'src', 'alt', 'href'];
+const ALLOWED_ATTR = ['class', 'src', 'alt', 'href', 'id'];
+
+// Generate unique 26-character alphanumeric ID for sections
+function generateUniqueId(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let result = 'h_';
+  for (let i = 0; i < 26; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}
+
+// Deterministic HTML renderer for exact Zendesk Guide format
+function renderArticleHTML(article: ArticleStructure): string {
+  let html = '';
+  
+  // Audience blockquote (required first element)
+  html += `<blockquote class="who">
+<strong>Who is this article for?</strong>
+<p>
+<strong>${article.audience.role}</strong> who ${article.audience.need}.
+</p>
+<p>
+<strong>${article.audience.permissions}</strong>
+</p>
+</blockquote>
+`;
+
+  // Introduction paragraph
+  html += `<p>${article.intro}</p>
+<hr>
+`;
+
+  // Numbered sections
+  article.sections.forEach((section, index) => {
+    const sectionNumber = index + 1;
+    const uniqueId = generateUniqueId();
+    
+    html += `<h2 id="${uniqueId}">${sectionNumber}. ${section.title}</h2>
+`;
+    
+    // Section content (already formatted HTML from AI)
+    html += `${section.content}
+`;
+    
+    // Add HR after each section except the last
+    if (index < article.sections.length - 1) {
+      html += `<hr>
+`;
+    }
+  });
+  
+  return html.trim();
+}
 
 const KB_ARTICLE_CONFIG = {
   ALLOWED_TAGS,
@@ -118,7 +193,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 }
 
 /**
- * Validates that the HTML structure matches KB article requirements using DOM parsing
+ * Validates that the HTML structure matches new Zendesk Guide KB requirements using DOM parsing
  */
 function validateKBArticleStructure(html: string): { isValid: boolean; errors: string[] } {
   const errors: string[] = [];
@@ -126,55 +201,68 @@ function validateKBArticleStructure(html: string): { isValid: boolean; errors: s
   try {
     // Parse HTML using JSDOM for robust validation
     const dom = new JSDOM(`<!DOCTYPE html><html><body>${html}</body></html>`);
-    const tempDiv = dom.window.document.body;
+    const body = dom.window.document.body;
     
-    // Check for exactly one article wrapper as root element
-    if (tempDiv.children.length !== 1 || tempDiv.children[0].tagName !== 'ARTICLE') {
-      errors.push('Must contain exactly one <article> element as root');
-    }
-    
-    const article = tempDiv.querySelector('article');
-    if (!article) {
-      errors.push('Must be wrapped in <article> tags');
+    // Check that we have content
+    if (body.children.length === 0) {
+      errors.push('Must contain HTML content');
       return { isValid: false, errors };
     }
     
-    // Check for exactly one h1 title
-    const h1Elements = article.querySelectorAll('h1');
-    if (h1Elements.length === 0) {
-      errors.push('Must contain exactly one <h1> title');
-    } else if (h1Elements.length > 1) {
-      errors.push(`Must contain exactly one <h1> title (found ${h1Elements.length})`);
+    // Check that it starts with blockquote.who
+    const firstElement = body.children[0];
+    if (firstElement.tagName !== 'BLOCKQUOTE' || !firstElement.classList.contains('who')) {
+      errors.push('Must start with <blockquote class="who"> audience section');
     }
     
-    // Check for required audience section (Ideagen format)
-    const audienceElements = article.querySelectorAll('blockquote.who');
+    // Check for required audience section structure
+    const audienceElements = body.querySelectorAll('blockquote.who');
     if (audienceElements.length === 0) {
-      errors.push('Must contain audience section with class="who" (blockquote element)');
+      errors.push('Must contain audience section with class="who"');
+    } else {
+      const audienceBlock = audienceElements[0];
+      const whoText = audienceBlock.textContent?.includes('Who is this article for?');
+      if (!whoText) {
+        errors.push('Audience section must contain "Who is this article for?" text');
+      }
     }
     
-    // Check for required overview section
-    const overviewElements = Array.from(article.querySelectorAll('h2')).filter(h2 => 
-      h2.textContent?.toLowerCase().trim() === 'overview'
-    );
-    if (overviewElements.length === 0) {
-      errors.push('Must contain Overview section');
+    // Check for numbered h2 sections with unique IDs
+    const h2Elements = body.querySelectorAll('h2');
+    if (h2Elements.length === 0) {
+      errors.push('Must contain at least one numbered <h2> section');
+    } else {
+      let expectedNumber = 1;
+      for (const h2 of Array.from(h2Elements)) {
+        // Check for ID attribute
+        if (!h2.id || !h2.id.startsWith('h_')) {
+          errors.push(`H2 section "${h2.textContent}" must have unique ID starting with "h_"`);
+        }
+        
+        // Check for numbering in content
+        const text = h2.textContent?.trim() || '';
+        const expectedPrefix = `${expectedNumber}.`;
+        if (!text.startsWith(expectedPrefix)) {
+          errors.push(`H2 section must start with "${expectedPrefix}" (found: "${text.substring(0, 10)}...")`);
+        }
+        expectedNumber++;
+      }
     }
     
     // Check for proper section separators
-    const hrElements = article.querySelectorAll('hr');
+    const hrElements = body.querySelectorAll('hr');
     if (hrElements.length === 0) {
       errors.push('Must use <hr> tags to separate sections');
     }
     
-    // Check section order - h1 should come first, then h2s
-    const allHeadings = Array.from(article.querySelectorAll('h1, h2'));
-    if (allHeadings.length > 0 && allHeadings[0].tagName !== 'H1') {
-      errors.push('Article must start with <h1> title');
+    // Check for at least one introduction paragraph after audience
+    const paragraphs = body.querySelectorAll('p');
+    if (paragraphs.length === 0) {
+      errors.push('Must contain at least one paragraph for introduction');
     }
     
     // Check for lists (required for proper KB structure)
-    const hasLists = article.querySelectorAll('ul, ol').length > 0;
+    const hasLists = body.querySelectorAll('ul, ol').length > 0;
     if (!hasLists) {
       errors.push('Must contain at least one list (ul or ol) for structured content');
     }
@@ -186,7 +274,7 @@ function validateKBArticleStructure(html: string): { isValid: boolean; errors: s
     ];
     
     for (const selector of dangerousSelectors) {
-      if (article.querySelector(selector)) {
+      if (body.querySelector(selector)) {
         errors.push('Contains potentially dangerous content');
         break;
       }
@@ -216,110 +304,32 @@ function sanitizeHTML(html: string): string {
 }
 
 async function transformToKBArticle(roughNotes: string): Promise<TransformArticleResponse> {
-  const systemPrompt = `You are a knowledge base formatter for Ideagen. You MUST output ONLY the article content in HTML format. NO Markdown tags, NO commentary, NO extra formatting.
+  const systemPrompt = `You are a knowledge base content analyzer for Ideagen. Analyze the provided content and extract structured information to create a knowledge base article.
 
-CRITICAL: You MUST follow this EXACT structure and formatting. Any deviation will be rejected.
+INSTRUCTIONS:
+- Determine the appropriate audience role (Users, Administrators, IT Administrators, or CS Engineers)
+- Identify what specific need or goal the user has  
+- Determine permission level required
+- Write a single sentence introduction
+- Break content into logical numbered sections with titles
+- For each section, provide the complete content including:
+  * Paragraphs using <p> tags
+  * Numbered steps using <ol><li> tags (end with full stops)
+  * Bullet points using <ul><li> tags (no full stops)
+  * Callouts using <blockquote class="note"><strong>Note:</strong> text</blockquote>
 
-CRITICAL SECURITY REQUIREMENT: Never output any JavaScript, inline event handlers, or executable content. Only use the approved HTML tags: article, h1, h2, h3, h4, h5, h6, p, br, hr, ul, ol, li, strong, em, code, pre, kbd, blockquote.
-
-## MANDATORY OUTPUT FORMAT:
-
-Return EXACTLY one HTML5 article element and nothing else:
-
-<article>
-<h1>[Active voice title - no questions, no "how to"]</h1>
-
-<blockquote class="who">
-<strong>Who is this article for?</strong>
-<p>
-<strong>Users</strong> who need to [specific action/goal].
-</p>
-<p>
-No special access or permissions are required.
-</p>
-</blockquote>
-
-<p>Write 1-2 sentences of introduction explaining what this will help achieve.</p>
-
-<hr>
-
-<h2>[Main section name]</h2>
-
-<p>Content here using:</p>
-<ul>
-<li><h2> for main sections (like "Restore the audit")</li>
-<li><h3> for subsections if needed</li>
-<li><strong>Bold</strong> for UI elements (buttons, menus, tabs)</li>
-<li><em>Italics</em> for file names or paths only</li>
-<li>Numbered lists for steps (with full stops)</li>
-<li>Bulleted lists for items (no full stops)</li>
-</ul>
-
-<hr>
-
-<h2>[Next section if needed]</h2>
-
-</article>
-
-EXAMPLE OF PERFECT OUTPUT for your content:
-
-<article>
-<h1>Restore closed or archived audits</h1>
-
-<blockquote class="who">
-<strong>Who is this article for?</strong>
-<p>
-<strong>Users</strong> who need to restore closed or archived audits.
-</p>
-<p>
-No special access or permissions are required.
-</p>
-</blockquote>
-
-<p>Sometimes audits are closed or archived when no longer needed, but you may need them later for changes. This article will guide you through restoring such audits.</p>
-
-<hr>
-
-<h2>Overview</h2>
-
-<p>This guide shows you how to restore closed or archived audits back to active use when needed.</p>
-
-<hr>
-
-<h2>Restore the audit</h2>
-
-<p>To restore a closed or archived audit:</p>
-
-<ol>
-<li>Go to the <strong>Audit Management</strong> tab.</li>
-<li>Click <strong>Manage audits</strong>.</li>
-<li>Select <strong>Restore a Closed or Archived project to active use</strong>.</li>
-<li>Choose the audit you want to restore.</li>
-</ol>
-
-</article>
-
-RULES YOU MUST FOLLOW:
-1. NEVER use Markdown syntax - only HTML tags
-2. ALWAYS use <h1> for title (Header 1)
-3. ALWAYS include an <h2>Overview</h2> section after the introduction
-4. ALWAYS use <h2> for main sections  
-5. ALWAYS use <hr> to separate sections
-6. ALWAYS use <strong>bold</strong> for UI elements (buttons, tabs, menus)
-7. ALWAYS write numbered steps as complete sentences with full stops
-8. NEVER ask questions in titles
-9. NEVER use "How to" in titles - use active voice
-10. ALWAYS use the exact blockquote structure shown above
-11. ALWAYS address reader as "you"
-12. Output ONLY the HTML <article> element - no explanations, no commentary
-13. Language: British English. Tone: clear, concise, neutral, helpful.
-
-Transform the content following this EXACT pattern. Output ONLY the formatted article HTML - no explanations, no wrapper, just the <article> content starting with the title.`;
+FORMATTING REQUIREMENTS:
+- Use <strong> tags around ALL UI elements (buttons, menus, field names, etc.)
+- Use <p> tags for paragraphs
+- Use <ol><li> for numbered steps, <ul><li> for bullets
+- Use <blockquote class="note/tip/important"> for callouts
+- British English spelling and professional tone
+- End numbered steps with full stops, bullets without`;
 
   try {
-    // Call OpenAI API
+    // Call OpenAI API with structured JSON output
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model: "gpt-4o",
       messages: [
         {
           role: "system",
@@ -327,27 +337,107 @@ Transform the content following this EXACT pattern. Output ONLY the formatted ar
         },
         {
           role: "user",
-          content: `Transform these rough notes into a KB article:\n\n${roughNotes}`
+          content: `Analyze this content and extract structured information: ${roughNotes}`
         }
       ],
-      temperature: 0.3,
-      max_tokens: 2000,
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "knowledge_base_article",
+          strict: true,
+          schema: {
+            type: "object",
+            properties: {
+              audience: {
+                type: "object",
+                properties: {
+                  role: {
+                    type: "string",
+                    enum: ["Users", "Administrators", "IT Administrators", "CS Engineers"]
+                  },
+                  need: {
+                    type: "string"
+                  },
+                  permissions: {
+                    type: "string",
+                    enum: [
+                      "No elevated permissions are required.",
+                      "Elevated permissions are required.",
+                      "Administrator access is required.",
+                      "IT Administrator access is required."
+                    ]
+                  }
+                },
+                required: ["role", "need", "permissions"],
+                additionalProperties: false
+              },
+              intro: {
+                type: "string"
+              },
+              sections: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    title: {
+                      type: "string"
+                    },
+                    content: {
+                      type: "string",
+                      description: "Main content for this section including paragraphs, numbered steps (if any), and bullet points (if any). Use <strong> tags for UI elements."
+                    }
+                  },
+                  required: ["title", "content"],
+                  additionalProperties: false
+                }
+              }
+            },
+            required: ["audience", "intro", "sections"],
+            additionalProperties: false
+          }
+        }
+      },
+      temperature: 0.1,
+      max_tokens: 4000,
+      top_p: 0.1
     });
 
-    let htmlContent = completion.choices[0]?.message?.content?.trim() || "";
+    const responseContent = completion.choices[0]?.message?.content?.trim() || "";
+    if (!responseContent) {
+      throw new Error('AI generated empty response');
+    }
+
+    // Parse and validate the JSON response
+    let articleData: ArticleStructure;
+    try {
+      const parsedData = JSON.parse(responseContent);
+      articleData = ArticleSchema.parse(parsedData);
+    } catch (parseError) {
+      console.error('JSON parsing/validation error:', parseError);
+      throw new Error('AI response format validation failed - invalid JSON structure');
+    }
+
+    // Generate HTML deterministically from structured data
+    let htmlContent = renderArticleHTML(articleData);
     
     // Basic format validation before sanitization
     if (!htmlContent) {
       throw new Error('AI generated empty response');
     }
     
-    // Quick DOM check to ensure we have an article element
+    // Quick DOM check to ensure we have valid HTML structure
     try {
       const preDom = new JSDOM(`<!DOCTYPE html><html><body>${htmlContent}</body></html>`);
       const preBody = preDom.window.document.body;
       
-      if (preBody.children.length !== 1 || preBody.children[0].tagName !== 'ARTICLE') {
-        throw new Error("AI response format validation failed - must contain exactly one <article> element");
+      // Check that we have content and it starts with blockquote.who
+      if (preBody.children.length === 0) {
+        throw new Error("AI response format validation failed - no content generated");
+      }
+      
+      const firstElement = preBody.children[0];
+      if (firstElement.tagName !== 'BLOCKQUOTE' || !firstElement.classList.contains('who')) {
+        throw new Error("AI response format validation failed - must start with <blockquote class=\"who\">");
       }
     } catch (domError) {
       throw new Error("AI response format validation failed - invalid HTML structure");
@@ -362,13 +452,19 @@ Transform the content following this EXACT pattern. Output ONLY the formatted ar
       throw new Error('KB article structure validation failed: ' + validation.errors.join(', '));
     }
     
-    // Final check - ensure sanitization didn't break the article wrapper
+    // Final check - ensure sanitization didn't break the structure
     try {
       const finalDom = new JSDOM(`<!DOCTYPE html><html><body>${htmlContent}</body></html>`);
       const finalBody = finalDom.window.document.body;
       
-      if (finalBody.children.length !== 1 || finalBody.children[0].tagName !== 'ARTICLE') {
-        throw new Error("Content validation failed after sanitization - article structure corrupted");
+      // Check that we still have content and it starts with blockquote.who
+      if (finalBody.children.length === 0) {
+        throw new Error("Content validation failed after sanitization - no content remaining");
+      }
+      
+      const firstElement = finalBody.children[0];
+      if (firstElement.tagName !== 'BLOCKQUOTE' || !firstElement.classList.contains('who')) {
+        throw new Error("Content validation failed after sanitization - structure corrupted");
       }
     } catch (domError) {
       throw new Error("Content validation failed after sanitization - invalid HTML");
